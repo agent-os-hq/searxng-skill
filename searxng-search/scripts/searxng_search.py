@@ -85,12 +85,22 @@ def build_auth_header(token: str | None, basic_auth: str | None) -> str | None:
     return None
 
 
+def parse_engines(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    engines = [item.strip() for item in raw.split(",") if item.strip()]
+    if not engines:
+        raise SearchError("Invalid engines: expected a comma-separated list like google,baidu")
+    return ",".join(engines)
+
+
 def build_search_url(
     base_url: str,
     query: str,
     category: str | None,
     language: str | None,
     time_range: str | None,
+    engines: str | None,
 ) -> str:
     q = (query or "").strip()
     if not q:
@@ -106,6 +116,8 @@ def build_search_url(
         params["language"] = language
     if time_range:
         params["time_range"] = time_range
+    if engines:
+        params["engines"] = parse_engines(engines)
     return f"{base_url}/search?{urllib.parse.urlencode(params)}"
 
 
@@ -154,6 +166,7 @@ def sanitize_response_payload(payload: dict[str, Any], limit: int) -> dict[str, 
 
     return {
         "query": payload.get("query"),
+        "engines": payload.get("engines"),
         "number_of_results": payload.get("number_of_results"),
         "results_count": len(limited_results),
         "results": limited_results,
@@ -217,6 +230,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--category", help="SearXNG category, for example general/news/images/videos")
     parser.add_argument("--language", help="Search language, for example en or zh-CN")
     parser.add_argument("--time-range", choices=sorted(VALID_TIME_RANGES), help="Time filter: day, month, or year")
+    parser.add_argument("--engines", help="Comma-separated SearXNG engines, for example google,baidu. Overrides SEARXNG_ENGINES.")
     parser.add_argument("--limit", type=int, default=5, help="Maximum number of results to return (default: 5)")
     parser.add_argument("--format", choices=["json", "text"], default="json", help="Output format (default: json)")
     parser.add_argument("--url", help="SearXNG base URL. Overrides SEARXNG_URL.")
@@ -247,7 +261,14 @@ def main(argv: list[str] | None = None) -> int:
         if auth_header:
             headers["Authorization"] = auth_header
 
-        url = build_search_url(base_url, args.query, args.category, args.language, args.time_range)
+        url = build_search_url(
+            base_url,
+            args.query,
+            args.category,
+            args.language,
+            args.time_range,
+            args.engines or os.environ.get("SEARXNG_ENGINES"),
+        )
         payload = fetch_json(
             url=url,
             headers=headers,

@@ -24,12 +24,19 @@ class CoreTests(unittest.TestCase):
             category="news",
             language="zh-CN",
             time_range="month",
+            engines="google, baidu",
         )
         self.assertEqual(
             url,
             "https://search.example.com/base/search?"
-            "q=openclaw+skill&format=json&categories=news&language=zh-CN&time_range=month",
+            "q=openclaw+skill&format=json&categories=news&language=zh-CN&time_range=month&engines=google%2Cbaidu",
         )
+
+
+    def test_parse_engines_normalizes_comma_separated_values(self):
+        self.assertEqual(MODULE.parse_engines("google, baidu ,google"), "google,baidu,google")
+        with self.assertRaises(MODULE.SearchError):
+            MODULE.parse_engines(" , ")
 
     def test_parse_headers_merges_env_and_cli_values(self):
         headers = MODULE.parse_headers(["X-Test: cli"], json.dumps({"X-Test": "env", "X-Other": 1}))
@@ -54,6 +61,7 @@ class _Handler(BaseHTTPRequestHandler):
         _Handler.custom_header = self.headers.get("X-Custom")
         payload = {
             "query": query.get("q", [None])[0],
+            "engines": query.get("engines", [None])[0],
             "number_of_results": 2,
             "results": [
                 {"title": "One", "url": "https://example.com/1", "content": "first", "engine": "dummy"},
@@ -93,6 +101,8 @@ class CliSmokeTests(unittest.TestCase):
                     "openclaw",
                     "--limit",
                     "1",
+                    "--engines",
+                    "google, baidu",
                     "--header",
                     "X-Custom: from-cli",
                 ],
@@ -104,6 +114,7 @@ class CliSmokeTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             data = json.loads(proc.stdout)
             self.assertEqual(data["query"], "openclaw")
+            self.assertEqual(data["engines"], "google,baidu")
             self.assertEqual(data["results_count"], 1)
             self.assertEqual(data["results"][0]["title"], "One")
             self.assertEqual(_Handler.auth_header, "Bearer token-123")
